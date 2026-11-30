@@ -766,14 +766,18 @@ func (c *CmdMqtt) GetSleepDelay() string {
 
 func (c *CmdMqtt) optionFuncServiceState(_ mqtt.Client, msg mqtt.Message) {
 	for range Only.Once {
-		request := strings.ToLower(string(msg.Payload()))
-		c.log.Info("Option[%s] set to '%s'\n", OptionServiceState, request)
-		switch request {
-			case "Run":
-			case "Restart":
-			case "Stop":
+		payload := strings.TrimSpace(string(msg.Payload()))
+		request, ok := map[string]string{
+			"run":     "Run",
+			"restart": "Restart",
+			"stop":    "Stop",
+		}[strings.ToLower(payload)]
+		if !ok {
+			c.log.Error("Invalid service state option '%s'\n", payload)
+			break
 		}
 
+		c.log.Info("Option[%s] set to '%s'\n", OptionServiceState, request)
 		c.Error = c.Client.SetOption(OptionServiceState, request)
 		if c.Error != nil {
 			c.log.Error("%s\n", c.Error)
