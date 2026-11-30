@@ -8,7 +8,6 @@ import (
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getPsList"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getPsListStaticData"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getPsWeatherList"
-	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/powerDevicePointList"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/queryDeviceList"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/queryDeviceListForApp"
 	"github.com/MickMake/GoSungrow/iSolarCloud/WebAppService/showPSView"
@@ -22,11 +21,6 @@ import (
 func (sg *SunGrow) AllCritical() error {
 	var ep api.EndPoint
 	for range Only.Once {
-		ep = sg.GetByJson(powerDevicePointList.EndPointName, "")
-		if sg.IsError() {
-			break
-		}
-
 		ep = sg.GetByJson(getPsList.EndPointName, "")
 		if sg.IsError() {
 			break

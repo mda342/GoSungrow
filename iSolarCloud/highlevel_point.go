@@ -1,6 +1,7 @@
 package iSolarCloud
 
 import (
+	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getDeviceList"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getHouseholdStoragePsReport"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getKpiInfo"
 	"github.com/MickMake/GoSungrow/iSolarCloud/AppService/getPowerDevicePointInfo"
@@ -322,35 +323,34 @@ func (sg *SunGrow) DevicePointAttrsMap(deviceType string, psIds ...string) (getD
 	return points, sg.Error
 }
 
-// GetDevicePointAttrs - WebAppService.getDevicePointAttrs Uuid: PsId: DeviceType
+// GetDevicePointAttrs - WebAppService.getDevicePointAttrs Uuid: PsId: DeviceType.
+// The plant tree endpoint is no longer available to this account, so device
+// scope is taken from AppService.getDeviceList instead.
 func (sg *SunGrow) GetDevicePointAttrs(psId valueTypes.PsId) (getDevicePointAttrs.Points, error) {
 	var ret getDevicePointAttrs.Points
 
 	for range Only.Once {
-		var trees PsTrees
-		trees, sg.Error = sg.PsTreeMenu(psId.String())
+		var devices []getDeviceList.Device
+		devices, sg.Error = sg.GetDeviceList(psId.String())
 		if sg.Error != nil {
 			break
 		}
 
-		for pid := range trees {
-			for _, tree := range trees[pid].Devices {
-				ep := sg.GetByStruct(getDevicePointAttrs.EndPointName,
-					getDevicePointAttrs.RequestData{
-						Uuid:        tree.UUID,
-						PsId2:       tree.PsId,
-						DeviceType2: tree.DeviceType,
-					},
-					time.Hour*24,
-				)
-				if sg.IsError() {
-					break
-				}
-
-				data := getDevicePointAttrs.Assert(ep)
-				ret = append(ret, data.Points()...)
-				// more := sg.GetDevicePointNames(pid.DeviceType)
+		for _, device := range devices {
+			ep := sg.GetByStruct(getDevicePointAttrs.EndPointName,
+				getDevicePointAttrs.RequestData{
+					Uuid:        device.UUID,
+					PsId2:       device.PsId,
+					DeviceType2: device.DeviceType,
+				},
+				time.Hour*24,
+			)
+			if sg.IsError() {
+				break
 			}
+
+			data := getDevicePointAttrs.Assert(ep)
+			ret = append(ret, data.Points()...)
 		}
 	}
 

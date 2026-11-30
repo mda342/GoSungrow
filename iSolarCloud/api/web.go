@@ -1,12 +1,20 @@
 package api
 
 import (
+	"crypto/aes"
+	cryptorand "crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/hex"
 	"github.com/MickMake/GoSungrow/iSolarCloud/api/GoStruct"
 	"github.com/MickMake/GoSungrow/iSolarCloud/api/GoStruct/output"
 	"github.com/MickMake/GoUnify/Only"
 	"github.com/MickMake/GoUnify/cmdPath"
 	"io"
 	"path/filepath"
+	"reflect"
+	"strings"
 	"time"
 
 	"bytes"
@@ -102,6 +110,136 @@ func (w *Web) Get(endpoint EndPoint) EndPoint {
 	return endpoint
 }
 
+const apiRandomLetters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+
+// GenerateRandomWord returns a cryptographically random alphanumeric string.
+// The API expects a 16-character AES key and a 32-character nonce.
+func GenerateRandomWord(n int) string {
+	raw := make([]byte, n)
+	if _, err := cryptorand.Read(raw); err != nil {
+		return ""
+	}
+
+	b := make([]byte, n)
+	for i, v := range raw {
+		b[i] = apiRandomLetters[int(v)%len(apiRandomLetters)]
+	}
+	return string(b)
+}
+
+func pkcs7Pad(data []byte, blockSize int) []byte {
+	pad := blockSize - len(data)%blockSize
+	return append(data, bytes.Repeat([]byte{byte(pad)}, pad)...)
+}
+
+func pkcs7Unpad(data []byte, blockSize int) ([]byte, error) {
+	if len(data) == 0 || len(data)%blockSize != 0 {
+		return nil, errors.New("invalid padded data length")
+	}
+	pad := int(data[len(data)-1])
+	if pad < 1 || pad > blockSize {
+		return nil, errors.New("invalid PKCS7 padding")
+	}
+	for _, b := range data[len(data)-pad:] {
+		if int(b) != pad {
+			return nil, errors.New("invalid PKCS7 padding")
+		}
+	}
+	return data[:len(data)-pad], nil
+}
+
+// encryptAES encrypts data with AES-ECB and PKCS7 padding, returning lowercase hex.
+func encryptAES(data []byte, key []byte) ([]byte, error) {
+	if len(key) != 16 {
+		return nil, errors.New("AES key must be 16 bytes")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("unable to create cipher: %w", err)
+	}
+	bs := block.BlockSize()
+	padded := pkcs7Pad(data, bs)
+	out := make([]byte, len(padded))
+	for i := 0; i < len(padded); i += bs {
+		block.Encrypt(out[i:i+bs], padded[i:i+bs])
+	}
+	hexOut := make([]byte, hex.EncodedLen(len(out)))
+	hex.Encode(hexOut, out)
+	return hexOut, nil
+}
+
+// decryptAES decodes lowercase hex, decrypts AES-ECB and removes PKCS7 padding.
+func decryptAES(data []byte, key []byte) ([]byte, error) {
+	if len(key) != 16 {
+		return nil, errors.New("AES key must be 16 bytes")
+	}
+	encrypted := make([]byte, hex.DecodedLen(len(data)))
+	if _, err := hex.Decode(encrypted, data); err != nil {
+		return nil, fmt.Errorf("failed to decode hex: %w", err)
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("unable to create cipher: %w", err)
+	}
+	if len(encrypted)%block.BlockSize() != 0 {
+		return nil, errors.New("invalid encrypted data length")
+	}
+	plaintext := make([]byte, len(encrypted))
+	for i := 0; i < len(encrypted); i += block.BlockSize() {
+		block.Decrypt(plaintext[i:i+block.BlockSize()], encrypted[i:i+block.BlockSize()])
+	}
+	return pkcs7Unpad(plaintext, block.BlockSize())
+}
+
+func encryptRSA(value []byte, key *rsa.PublicKey) (string, error) {
+	encrypted, err := rsa.EncryptPKCS1v15(cryptorand.Reader, key, value)
+	if err != nil {
+		return "", fmt.Errorf("failed to encrypt: %w", err)
+	}
+	return base64.URLEncoding.EncodeToString(encrypted), nil
+}
+
+func extractUserToken(endpoint EndPoint) (string, error) {
+	r := reflect.ValueOf(endpoint.RequestRef())
+	if r.Kind() == reflect.Ptr {
+		r = r.Elem()
+	}
+	if r.Kind() != reflect.Struct {
+		return "", errors.New("request is not a struct")
+	}
+	field := r.FieldByName("Token")
+	if !field.IsValid() || field.Kind() != reflect.String {
+		return "", errors.New("request has no token field")
+	}
+	token := field.String()
+	i := strings.IndexByte(token, '_')
+	if i < 1 {
+		return "", errors.New("missing or malformed token")
+	}
+	return token[:i], nil
+}
+
+func webPublicKey() (*rsa.PublicKey, error) {
+	der, err := base64.URLEncoding.DecodeString(apiPublicKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to decode public key: %w", err)
+	}
+	parsed, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse public key: %w", err)
+	}
+	key, ok := parsed.(*rsa.PublicKey)
+	if !ok {
+		return nil, errors.New("public key is not RSA")
+	}
+	return key, nil
+}
+
+const (
+	apiPublicKey = "MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCkecphb6vgsBx4LJknKKes-eyj7-RKQ3fikF5B67EObZ3t4moFZyMGuuJPiadYdaxvRqtxyblIlVM7omAasROtKRhtgKwwRxo2a6878qBhTgUVlsqugpI_7ZC9RmO2Rpmr8WzDeAapGANfHN5bVr7G7GYGwIrjvyxMrAVit_oM4wIDAQAB"
+	apiAccessKey = "9grzgbmxdsp3arfmmgq347xjbza4ysps"
+)
+
 func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 	for range Only.Once {
 		request := endpoint.RequestRef()
@@ -128,11 +266,48 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 			break
 		}
 
-		w.httpResponse, w.Error = http.Post(postUrl, "application/json", bytes.NewBuffer(j))
-		if w.Error != nil {
+		publicKey, err := webPublicKey()
+		if err != nil {
+			w.Error = err
 			break
 		}
 
+		randomKey := []byte("web" + GenerateRandomWord(13))
+		if len(randomKey) != 16 {
+			w.Error = errors.New("failed to generate API request key")
+			break
+		}
+		data, err := encryptAES(j, randomKey)
+		if err != nil {
+			w.Error = err
+			break
+		}
+		req, err := http.NewRequest(http.MethodPost, postUrl, bytes.NewReader(data))
+		if err != nil {
+			w.Error = err
+			break
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("x-access-key", apiAccessKey)
+		secretKey, err := encryptRSA(randomKey, publicKey)
+		if err != nil {
+			w.Error = err
+			break
+		}
+		req.Header.Set("x-random-secret-key", secretKey)
+		if token, err := extractUserToken(endpoint); err == nil {
+			limitObj, err := encryptRSA([]byte(token), publicKey)
+			if err != nil {
+				w.Error = err
+				break
+			}
+			req.Header.Set("x-limit-obj", limitObj)
+		}
+
+		w.httpResponse, w.Error = w.client.Do(req)
+		if w.Error != nil {
+			break
+		}
 		if w.httpResponse.StatusCode == 401 {
 			w.Error = errors.New(w.httpResponse.Status)
 			break
@@ -140,10 +315,6 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 
 		//goland:noinspection GoUnhandledErrorResult,GoDeferInLoop
 		defer w.httpResponse.Body.Close()
-		if w.Error != nil {
-			break
-		}
-
 		if w.httpResponse.StatusCode != 200 {
 			w.Error = errors.New(fmt.Sprintf("API httpResponse is %s", w.httpResponse.Status))
 			break
@@ -153,6 +324,11 @@ func (w *Web) getApi(endpoint EndPoint) ([]byte, error) {
 		if w.Error != nil {
 			break
 		}
+		w.Body, w.Error = decryptAES(w.Body, randomKey)
+		if w.Error != nil {
+			break
+		}
+		w.Body = bytes.TrimSpace(w.Body)
 	}
 
 	return w.Body, w.Error

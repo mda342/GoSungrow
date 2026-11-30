@@ -287,6 +287,7 @@ func (ca *Cmds) SunGrowArgs(cmd *cobra.Command, args []string) error {
 		if ca.Api.AppKey == "" {
 			ca.Api.AppKey = iSolarCloud.DefaultApiAppKey
 		}
+		ca.Api.AppKey = iSolarCloud.NormalizeApiAppKey(ca.Api.AppKey)
 
 		ca.Error = ca.Api.ApiLogin(false)
 		if ca.Error != nil {

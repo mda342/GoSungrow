@@ -12,6 +12,11 @@ type Request struct {
 	RequestCommon
 }
 
+type ApiKeyParam struct {
+	Timestamp int64  `json:"timestamp" required:"true"`
+	Nonce     string `json:"nonce" required:"true"`
+}
+
 type RequestCommon struct {
 	Appkey     string `json:"appkey" required:"true"`
 	Lang       string `json:"lang"`
@@ -19,6 +24,7 @@ type RequestCommon struct {
 	Token      string `json:"token"`
 	UserId     string `json:"user_id"`
 	ValidFlag  string `json:"valid_flag"`
+	ApiKeyParam ApiKeyParam `json:"api_key_param"`
 	// DeviceType string `json:"device_type"`
 }
 
@@ -62,6 +68,7 @@ func (req RequestCommon) String() string {
 	ret += fmt.Sprintf("Lang:\t%s\n", req.Lang)
 	ret += fmt.Sprintf("SysCode:\t%s\n", req.SysCode)
 	ret += fmt.Sprintf("ValidFlag:\t%s\n", req.ValidFlag)
+	ret += fmt.Sprintf("ApiKeyParam:\t%d/%s\n", req.ApiKeyParam.Timestamp, req.ApiKeyParam.Nonce)
 	return ret
 }
 
