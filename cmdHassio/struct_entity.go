@@ -108,6 +108,23 @@ func (config *EntityConfig) FixConfig() {
 				config.ValueTemplate = SetDefault(config.ValueTemplate, fmt.Sprintf("{{ value_json.%s }}", vj))
 		}
 
+		// iSolarCloud no longer returns units or descriptions for these
+		// getPsDetail irradiation points. Restore the metadata published by
+		// earlier releases when the cloud response leaves it blank.
+		switch config.Point.Id {
+			case "p83012":
+				if config.Units == "" {
+					config.Units = "W/m2"
+					config.Name = JoinStringsForName(" - ", config.ParentName, config.Point.Id, "Other Information", "Instantaneous irradiance of plant")
+				}
+
+			case "p83013":
+				if config.Units == "" {
+					config.Units = "Wh/m2"
+					config.Name = JoinStringsForName(" - ", config.ParentName, config.Point.Id, "Other Information", "Daily irradiation of plant")
+				}
+		}
+
 		// Set DeviceClass & Icon
 		switch {
 			case config.Point.IsBool():
